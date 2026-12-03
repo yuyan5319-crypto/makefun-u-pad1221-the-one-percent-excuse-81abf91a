@@ -13,25 +13,52 @@ not a dying machine.
 """
 
 import os
+import tempfile
+
+MAX_CHARS = 200
 
 LINE = (
-    "Three hours at 1%, and you called it 'one more email' "
+    "Three hours at 1% while you kept saying 'one more email' "
     "\u2014 I didn't run out of battery, I ran out of patience."
 )
 
 
-def main() -> None:
-    text = LINE.strip()
+def validate(text: str) -> str:
+    """Gate: one non-blank line of 1-200 characters, else fail loudly."""
+    text = text.strip()
     if not text:
         raise ValueError("entry must not be only whitespace")
-    if not 1 <= len(text) <= 200:
-        raise ValueError("entry must be 1-200 characters")
     if "\n" in text:
         raise ValueError("entry must be a single line")
+    if not 1 <= len(text) <= MAX_CHARS:
+        raise ValueError(f"entry must be 1-{MAX_CHARS} characters, got {len(text)}")
+    return text
+
+
+def write_atomic(path: str, text: str) -> None:
+    """Write to a temp file in the same directory, then rename into place,
+    so a crash can never leave a half-written entry.txt behind."""
+    directory = os.path.dirname(path)
+    fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".entry-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def main() -> None:
+    text = validate(LINE)
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, "entry.txt"), "w", encoding="utf-8") as f:
-        f.write(text + "\n")
+    write_atomic(os.path.join(out_dir, "entry.txt"), text)
 
 
 if __name__ == "__main__":
